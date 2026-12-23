@@ -129,8 +129,8 @@
 
   const provider = {
     name: "comix",
-    match: (url, host) =>
-      (host || "").includes("comix.to") || (url || "").includes("comix.to"),
+    // comix.to si è spostato su comix.li: riconosci entrambi i domini
+    match: (url, host) => /(^|\.)comix\.(to|li)$/.test(host || ""),
     getAvailableChapters: getAvailableChapters,
   };
 
