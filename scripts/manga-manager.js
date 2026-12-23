@@ -6,6 +6,17 @@ class MangaManager {
     this.fileName = null; // Sarà impostato dinamicamente
     this.isInitialized = false;
     this.isHandlingSchemaConflict = false;
+    // true solo se il DB remoto è stato letto (o non esiste ancora):
+    // finché è false non si scrive su S3, per non sovrascrivere la collezione
+    this.remoteLoaded = false;
+  }
+
+  assertRemoteLoaded() {
+    if (!this.remoteLoaded) {
+      throw new Error(
+        "Database non caricato da S3: salvataggio bloccato per non sovrascrivere i dati. Ricarica la pagina o rifai il login.",
+      );
+    }
   }
 
   // Inizializza DuckDB e S3
@@ -157,8 +168,10 @@ class MangaManager {
       } finally {
         await conn.close();
       }
+      this.remoteLoaded = true;
     } catch (error) {
       if (error.code === "NoSuchKey") {
+        this.remoteLoaded = true;
         console.log(
           "File Parquet non trovato su S3, inizializzo con tabella vuota",
         );
@@ -176,6 +189,11 @@ class MangaManager {
             "Ricreando la tabella per risolvere conflitti di schema...",
           );
           await this.handleSchemaConflict();
+        }
+        if (!this.remoteLoaded) {
+          throw new Error(
+            "impossibile caricare il database da S3: " + error.message,
+          );
         }
       }
     }
@@ -262,6 +280,7 @@ class MangaManager {
                         AND link IS NOT NULL AND link != '' AND TRIM(link) != ''
                     `);
 
+          this.remoteLoaded = true;
           console.log(
             "Dati ricaricati con successo dopo la ricreazione della tabella",
           );
@@ -284,6 +303,7 @@ class MangaManager {
   // Salva i dati su S3 (versione semplificata)
   async saveToS3() {
     try {
+      this.assertRemoteLoaded();
       const conn = await this.db.connect();
 
       try {
@@ -609,6 +629,7 @@ class MangaManager {
   // Nuova funzione per il backup
   async createBackup(customBucketName = null) {
     try {
+      this.assertRemoteLoaded();
       const targetBucket = customBucketName || this.bucketName;
       const backupFileName = `backup_${this.fileName}`;
 
